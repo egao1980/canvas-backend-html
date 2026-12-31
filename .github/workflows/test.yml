@@ -1,0 +1,14 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  # SBCL on Linux, macOS and Windows, on the loopback bridge. Pixels are tested in a
+  # browser by harness/web-worker-canvas of cl-stack-demos.
+  test:
+    uses: egao1980/cl-repository/.github/workflows/test-system.yml@main
