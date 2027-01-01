@@ -88,11 +88,17 @@ It uses `FontFace` and the worker's own font set (`self.fonts`); both exist in w
 | `canvas-info name` | `(:width :height :pixel-ratio)`, width and height in pixels. |
 | `resize-canvas name width height` | In pixels. Clears the canvas, as the browser does. |
 | `canvas-pixels name &key x y width height` | RGBA octets, width, height. For tests. |
-| `make-html-image name width height pixels` | An image from RGBA octets, to use as the source of `draw-image`. `release-html-image` frees it. |
+| `make-html-image name width height pixels` | An image from one `(red green blue alpha)` a pixel, to use as the source of `draw-image`. `release-html-image` frees it. |
 | `request-frame callback &key bridge` | `callback` gets the time of the browser's next animation frame, in a later message. Returns the call; `js-bridge-protocol:cancel-js-call` cancels it. |
 
-Pixels cross the bridge as JSON numbers for now: fine for tests and icons, slow for
-photographs. They will be octet vectors when `js-bridge-protocol` carries those.
+Pixels cross the bridge as octet vectors, not as JSON. The worker has to call
+`jsBridge.attach(miser)`; without it they travel as base64. On Miser in headless Chrome 160 (Apple
+silicon), medians of 9:
+
+| | 0.1.0, JSON numbers | 0.2.0 | 0.2.0 without `attach` |
+|---|---|---|---|
+| `canvas-pixels`, 640 × 360 | 2336 ms | 1.3 ms | 678 ms |
+| `make-html-image`, 256 × 256 | 672 ms | 19 ms, 18 of them packing the lists in Lisp | 253 ms |
 
 ## JavaScript
 

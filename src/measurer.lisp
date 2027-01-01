@@ -64,10 +64,10 @@ measured texts."
   (clrhash (%measurer-cache measurer))
   measurer)
 
-(defun %js (bridge name payload)
+(defun %js (bridge name payload &optional octets)
   (if bridge
-      (bridge:js-call name payload :bridge bridge)
-      (bridge:js-call name payload)))
+      (bridge:js-call name payload :octets octets :bridge bridge)
+      (bridge:js-call name payload :octets octets)))
 
 (defun %object (&rest keys-and-values)
   "A JSON object."
