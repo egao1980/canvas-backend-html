@@ -11,6 +11,9 @@
           do (setf (gethash key object) value))
     object))
 
+(defun octets (&rest octets)
+  (make-array (length octets) :element-type '(unsigned-byte 8) :initial-contents octets))
+
 (defun font-size (font)
   "The size in a CSS font: the number before px."
   (let* ((px (search "px " font))
@@ -40,16 +43,17 @@ of the Lisp image's Unicode backend."
                    "widths" (map 'vector (lambda (cut) (* cut (/ size 2))) cuts))))
        requests))
 
-(defun make-test-bridge ()
-  "A loopback bridge with the functions of js/html-canvas.js that need no canvas."
-  (let ((bridge (bridge:make-loopback-bridge)))
+(defun make-test-bridge (&rest options)
+  "A loopback bridge with the functions of js/html-canvas.js that need no canvas. OPTIONS are
+those of MAKE-LOOPBACK-BRIDGE."
+  (let ((bridge (apply #'bridge:make-loopback-bridge options)))
     (bridge:loopback-register bridge "canvas.measure" #'fake-measure)
     (dolist (name '("canvas.draw" "canvas.resize" "canvas.image" "canvas.releaseImage"))
       (bridge:loopback-register bridge name (constantly :null)))
     bridge))
 
-(defmacro with-test-bridge ((bridge) &body body)
-  `(let ((,bridge (make-test-bridge)))
+(defmacro with-test-bridge ((bridge &rest options) &body body)
+  `(let ((,bridge (make-test-bridge ,@options)))
      (bridge:with-js-bridge (,bridge)
        ,@body)))
 

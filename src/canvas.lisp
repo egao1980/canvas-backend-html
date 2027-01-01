@@ -21,13 +21,28 @@ has under NAME, and the device pixel ratio the page gave for it."
   "-> (values octets width height): the pixels of the canvas NAME from (X, Y), WIDTH by HEIGHT
 (default: to its right and lower edge), rows from the top, four octets a pixel: red, green,
 blue, alpha, not premultiplied."
-  (let* ((answer (%js bridge "canvas.pixels"
-                      (%object "canvas" name "x" x "y" y
-                               "width" (or width :null) "height" (or height :null))))
-         (data (gethash "data" answer)))
-    (values (make-array (length data) :element-type '(unsigned-byte 8) :initial-contents data)
-            (gethash "width" answer)
-            (gethash "height" answer))))
+  (multiple-value-bind (size octets)
+      (%js bridge "canvas.pixels"
+           (%object "canvas" name "x" x "y" y
+                    "width" (or width :null) "height" (or height :null)))
+    (values (first octets) (gethash "width" size) (gethash "height" size))))
+
+(defun %pixel-octets (pixels)
+  "The octets of PIXELS, a sequence of (red green blue alpha)."
+  (let ((octets (make-array (* 4 (length pixels)) :element-type '(unsigned-byte 8)))
+        (at 0))
+    (map nil (lambda (pixel)
+               (unless (typep pixel '(cons (unsigned-byte 8)
+                                      (cons (unsigned-byte 8)
+                                            (cons (unsigned-byte 8)
+                                                  (cons (unsigned-byte 8) null)))))
+                 (error 'canvas:canvas-error
+                        :message (format nil "a pixel is four integers from 0 to 255, not ~S" pixel)))
+               (dolist (channel pixel)
+                 (setf (aref octets at) channel)
+                 (incf at)))
+         pixels)
+    octets))
 
 (defun make-html-image (name width height pixels &key bridge)
   "Give the JavaScript side an image NAME of WIDTH by HEIGHT pixels: PIXELS is one
@@ -40,9 +55,8 @@ of a draw list's :IMAGE. An image of that name is replaced."
     (error 'canvas:canvas-error
            :message (format nil "an image of ~D by ~D needs ~D pixels, not ~D"
                             width height (* width height) (length pixels))))
-  (let ((data (make-array (* 4 width height) :fill-pointer 0)))
-    (map nil (lambda (pixel) (dolist (channel pixel) (vector-push channel data))) pixels)
-    (%js bridge "canvas.image" (%object "name" name "width" width "height" height "data" data)))
+  (%js bridge "canvas.image" (%object "name" name "width" width "height" height)
+       (list (%pixel-octets pixels)))
   (make-instance 'html-image :name name :width width :height height))
 
 (defun release-html-image (image &key bridge)

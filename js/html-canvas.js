@@ -289,12 +289,13 @@
     const target = entry(name);
     if (target.remote) throw named('CanvasRemote', `the canvas ${name} is drawn elsewhere`);
     const data = target.context.getImageData(x, y, width ?? target.canvas.width - x, height ?? target.canvas.height - y);
-    return { width: data.width, height: data.height, data: Array.from(data.data) };
+    return bridge.withOctets({ width: data.width, height: data.height }, [new Uint8Array(data.data.buffer)]);
   }
 
-  function makeImage({ name, width, height, data }) {
+  // The pixels are the octets of the call: red, green, blue, alpha.
+  function makeImage({ name, width, height }, { octets: [pixels] }) {
     const canvas = api.createCanvas(width, height);
-    canvas.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(data), width, height), 0, 0);
+    canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length), width, height), 0, 0);
     images.set(name, canvas);
     return null;
   }

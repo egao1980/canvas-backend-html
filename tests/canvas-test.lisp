@@ -16,28 +16,38 @@
     (ok (signals (html:resize-canvas "main" 800 1.5) 'type-error))))
 
 (deftest the-pixels-of-a-canvas
-  (with-test-bridge (bridge)
-    (bridge:loopback-register bridge "canvas.pixels"
-                              (lambda (arguments)
-                                (declare (ignore arguments))
-                                (object "width" 2 "height" 1 "data" #(255 0 0 255 0 0 255 128))))
-    (multiple-value-bind (octets width height) (html:canvas-pixels "main" :x 1 :y 2 :width 2 :height 1)
-      (ok (equalp #(255 0 0 255 0 0 255 128) octets))
-      (ok (typep octets '(vector (unsigned-byte 8))))
-      (ok (equal '(2 1) (list width height))))
-    (html:canvas-pixels "main")
-    (destructuring-bind (part all) (calls bridge "canvas.pixels")
-      (ok (equal '(1 2 2 1) (mapcar (lambda (key) (gethash key part)) '("x" "y" "width" "height"))))
-      (ok (equal '(0 0 :null :null) (mapcar (lambda (key) (gethash key all)) '("x" "y" "width" "height")))))))
+  (dolist (native '(t nil)) ; the octets as they are, or as base64
+    (with-test-bridge (bridge :octets native)
+      (bridge:loopback-register bridge "canvas.pixels"
+                                (lambda (arguments)
+                                  (declare (ignore arguments))
+                                  (values (object "width" 2 "height" 1)
+                                          (list (octets 255 0 0 255 0 0 255 128)))))
+      (multiple-value-bind (octets width height) (html:canvas-pixels "main" :x 1 :y 2 :width 2 :height 1)
+        (ok (equalp #(255 0 0 255 0 0 255 128) octets))
+        (ok (typep octets '(vector (unsigned-byte 8))))
+        (ok (equal '(2 1) (list width height))))
+      (html:canvas-pixels "main")
+      (destructuring-bind (part all) (calls bridge "canvas.pixels")
+        (ok (equal '(1 2 2 1) (mapcar (lambda (key) (gethash key part)) '("x" "y" "width" "height"))))
+        (ok (equal '(0 0 :null :null) (mapcar (lambda (key) (gethash key all)) '("x" "y" "width" "height"))))))))
 
 (deftest images
   (with-test-bridge (bridge)
-    (let ((image (html:make-html-image "dots" 2 1 '((255 0 0 255) (0 0 255 128)))))
+    (let* ((sent '())
+           (image (progn
+                    (bridge:loopback-register bridge "canvas.image"
+                                              (lambda (arguments &optional octets)
+                                                (declare (ignore arguments))
+                                                (push octets sent)
+                                                :null))
+                    (html:make-html-image "dots" 2 1 '((255 0 0 255) (0 0 255 128))))))
       (ok (typep image 'html:html-image))
       (ok (equal '("dots" 2 1)
                  (list (html:html-image-name image) (html:html-image-width image) (html:html-image-height image))))
       (let ((arguments (first (calls bridge "canvas.image"))))
-        (ok (equalp #(255 0 0 255 0 0 255 128) (gethash "data" arguments)))
+        (ok (equalp '((#(255 0 0 255 0 0 255 128))) sent) "the pixels are one octet vector")
+        (ok (null (nth-value 1 (gethash "data" arguments))) "and not in the JSON")
         (ok (equal '("dots" 2 1) (mapcar (lambda (key) (gethash key arguments)) '("name" "width" "height")))))
       (testing "it is the source of an :image"
         (ok (string= (batch-json (canvas:make-draw-list (canvas:draw-image image 1 2 20 10)
@@ -45,9 +55,15 @@
                      "[[\"image\",\"dots\",1,2,20,10,null],[\"image\",\"dots\",0,0,2,2,[1,0,1,1]]]")))
       (ok (null (html:release-html-image image)))
       (ok (string= "dots" (gethash "name" (first (calls bridge "canvas.releaseImage"))))))
-    (testing "the pixels must fill it"
+    (testing "the pixels may be a vector"
+      (html:make-html-image "vector" 1 2 #((1 2 3 4) (5 6 7 8)))
+      (ok (= 2 (length (calls bridge "canvas.image")))))
+    (testing "the pixels must fill it, with four octets each"
       (ok (signals (html:make-html-image "short" 2 2 '((0 0 0 0))) 'canvas:canvas-error))
-      (ok (= 1 (length (calls bridge "canvas.image")))))))
+      (ok (signals (html:make-html-image "rgb" 2 1 '((0 0 0) (0 0 0))) 'canvas:canvas-error))
+      (ok (signals (html:make-html-image "five" 2 1 '((0 0 0) (0 0 0 0 0))) 'canvas:canvas-error))
+      (ok (signals (html:make-html-image "bright" 1 1 '((0 0 256 0))) 'canvas:canvas-error))
+      (ok (= 2 (length (calls bridge "canvas.image")))))))
 
 (deftest a-font-comes-in-a-later-message
   (with-test-bridge (bridge)
